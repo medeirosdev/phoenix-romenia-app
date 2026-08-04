@@ -22,7 +22,7 @@ propósito: um app pequeno é um app fácil de confiar na hora da prova.
 | **Cronômetro de tentativa** | Marca o tempo a partir do comando de início, para comparar corridas sem cronômetro à parte. |
 | **Log com horário** | Toda mensagem do robô — e todo comando enviado — fica registrado com o horário exato. |
 | **Feedback tátil** | Cada comando enviado vibra o celular, confirmação sem precisar tirar os olhos da pista. |
-| **Ajuste de teste** | Manda `kP`/`kI`/`kD` e a tensão de motor/turbina pro robô testar sem precisar recompilar o firmware — campo vazio mantém o valor do código. |
+| **Ajuste de teste** | Manda `kP`/`kD` e a tensão de motor/turbina pro robô testar sem precisar recompilar o firmware — campo vazio mantém o valor do código. Sem campo de `kI` de propósito: o termo integral existe no firmware mas nunca foi usado de verdade e não tem anti-windup. |
 
 ## Comandos
 
@@ -40,10 +40,13 @@ Os mesmos comandos que o firmware entende (`firmware/lib/state_machine/state_mac
 | `TF` | Testa os sensores frontais | |
 | `TN` | Testa a turbina | |
 | `TB` | Testa a bateria | |
-| `KP<v>` / `KI<v>` / `KD<v>` | Sobrescreve o ganho do PID pro próximo `ST` (tela de ajuste) | |
+| `KP<v>` / `KD<v>` | Sobrescreve o ganho do PID pro próximo `ST` (tela de ajuste) | |
 | `MV<v>` | Sobrescreve a tensão base do motor (V) pro próximo `ST` (tela de ajuste) | |
 | `FV<v>` | Define a tensão da turbina durante a corrida (V, 0 = desligada, tela de ajuste) | |
-| `PR` | Reseta `KP`/`KI`/`KD`/`MV`/`FV` pro padrão do código (tela de ajuste) | |
+| `PR` | Reseta `KP`/`KD`/`MV`/`FV` pro padrão do código (tela de ajuste) | |
+
+O firmware também aceita `KI<v>` (mesmo protocolo), mas o app não expõe
+esse campo — ver nota acima.
 
 Os comandos de diagnóstico (`TM`–`TB`) só ficam disponíveis fora da corrida
 — testar motor no meio de uma tentativa não faz sentido. Os de ajuste

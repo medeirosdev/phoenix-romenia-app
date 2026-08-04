@@ -13,12 +13,19 @@ class _TuningField {
   _TuningField(this.label, this.command, this.hint);
 }
 
-// Tela de ajuste de teste: manda kP/kI/kD, tensao do motor e tensao da
+// Tela de ajuste de teste: manda kP/kD, tensao do motor e tensao da
 // turbina pro robo por Bluetooth, pra testar sem recompilar/regravar o
 // firmware. Campo vazio = nao manda nada pra esse parametro (o robo
 // continua usando o valor fixo do codigo - ver PLANEJAMENTO.md secao 8).
 // Recebe o BleService da ControlScreen em vez de criar o proprio, pra nao
 // abrir uma segunda conexao BLE.
+//
+// SEM campo de kI de proposito: o termo integral existe em
+// controllers.cpp (kI * accumulated_error), mas o time nunca usou de
+// verdade (fica em 0.0, so inerte) e accumulated_error nao tem
+// anti-windup - deixar facil de ativar por aqui sem esse limite e
+// arriscado (correcao podia disparar). O comando KI continua existindo
+// no firmware pra quem editar o codigo direto, so nao fica exposto aqui.
 class TuningScreen extends StatefulWidget {
   final BleService ble;
 
@@ -31,7 +38,6 @@ class TuningScreen extends StatefulWidget {
 class _TuningScreenState extends State<TuningScreen> {
   late final List<_TuningField> _pidFields = [
     _TuningField('kP', 'KP', 'padrao do codigo: 1.5'),
-    _TuningField('kI', 'KI', 'padrao do codigo: 0.0'),
     _TuningField('kD', 'KD', 'padrao do codigo: 0.015'),
   ];
 
