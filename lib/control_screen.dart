@@ -5,6 +5,9 @@ import 'package:permission_handler/permission_handler.dart';
 import 'core/app_theme.dart';
 import 'core/ble_constants.dart';
 import 'core/ble_service.dart';
+import 'history_screen.dart';
+import 'models/race_attempt.dart';
+import 'models/robot_params.dart';
 import 'tuning_screen.dart';
 
 class RobotCommand {
@@ -76,6 +79,13 @@ class _ControlScreenState extends State<ControlScreen> {
   StreamSubscription<BleConnectionState>? _stateSub;
   StreamSubscription<String>? _dataSub;
 
+  // Ultimo valor de kP/kD/tensao conhecido (atualizado pela TuningScreen,
+  // que recebe esse mesmo objeto por referencia) - usado so pra anotar
+  // no historico o que estava valendo em cada tentativa.
+  final RobotParams _params = RobotParams();
+  final List<RaceAttempt> _history = [];
+  RobotParams? _currentAttemptParams;
+
   // Cronometro simples de corrida: comeca a contar quando o comando ST e
   // mandado, para quando SP/EX e mandado ou a conexao cai. E so uma
   // marcacao de tempo no app - nao reflete estado nenhum do robo, so
@@ -130,7 +140,28 @@ class _ControlScreenState extends State<ControlScreen> {
     setState(() => _log.clear());
   }
 
+  Future<void> _copyLog() async {
+    final text = _log
+        .map((entry) => '${_formatTime(entry.time)}  ${entry.text}')
+        .join('\n');
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Log copiado')),
+    );
+  }
+
   void _stopRaceTimer() {
+    // So registra no historico se o cronometro estava mesmo rodando (evita
+    // duplicar se _stopRaceTimer() for chamado de novo sem uma corrida
+    // nova no meio - ex.: SP seguido de uma desconexao).
+    if (_raceTicker != null && _raceStartedAt != null && _currentAttemptParams != null) {
+      _history.add(RaceAttempt(
+        startedAt: _raceStartedAt!,
+        elapsed: DateTime.now().difference(_raceStartedAt!),
+        params: _currentAttemptParams!,
+      ));
+    }
     _raceTicker?.cancel();
     _raceTicker = null;
   }
@@ -174,6 +205,7 @@ class _ControlScreenState extends State<ControlScreen> {
 
     if (command.code == 'ST') {
       _stopRaceTimer();
+      _currentAttemptParams = RobotParams.copy(_params);
       setState(() => _raceStartedAt = DateTime.now());
       _raceTicker = Timer.periodic(const Duration(seconds: 1), (_) {
         setState(() {});
@@ -239,12 +271,23 @@ class _ControlScreenState extends State<ControlScreen> {
         title: const Text('Phoenix RC-ROU'),
         actions: [
           IconButton(
+            icon: const Icon(Icons.history_rounded),
+            tooltip: 'Tentativas',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (context) => HistoryScreen(history: _history),
+                ),
+              );
+            },
+          ),
+          IconButton(
             icon: const Icon(Icons.equalizer_rounded),
             tooltip: 'Ajuste de teste',
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute(
-                  builder: (context) => TuningScreen(ble: _ble),
+                  builder: (context) => TuningScreen(ble: _ble, params: _params),
                 ),
               );
             },
@@ -435,7 +478,16 @@ class _ControlScreenState extends State<ControlScreen> {
         Row(
           children: [
             Expanded(child: _sectionHeader('Mensagens', Icons.terminal_rounded)),
-            if (_log.isNotEmpty)
+            if (_log.isNotEmpty) ...[
+              TextButton(
+                onPressed: _copyLog,
+                style: TextButton.styleFrom(
+                  minimumSize: Size.zero,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  foregroundColor: AppColors.textSecondary,
+                ),
+                child: const Text('Copiar'),
+              ),
               TextButton(
                 onPressed: _clearLog,
                 style: TextButton.styleFrom(
@@ -445,6 +497,7 @@ class _ControlScreenState extends State<ControlScreen> {
                 ),
                 child: const Text('Limpar'),
               ),
+            ],
           ],
         ),
         const SizedBox(height: 8),

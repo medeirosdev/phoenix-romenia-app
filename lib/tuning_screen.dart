@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'core/app_theme.dart';
 import 'core/ble_service.dart';
+import 'models/robot_params.dart';
 
 class _TuningField {
   final String label;
@@ -13,12 +14,19 @@ class _TuningField {
   _TuningField(this.label, this.command, this.hint);
 }
 
+// Parseia a resposta do comando PS: "KP=1.500 KD=0.015 MV=1.20V FV=0.00V".
+final RegExp _statusPattern = RegExp(
+  r'KP=([\-\d.]+)\s+KD=([\-\d.]+)\s+MV=([\-\d.]+)V\s+FV=([\-\d.]+)V',
+);
+
 // Tela de ajuste de teste: manda kP/kD, tensao do motor e tensao da
 // turbina pro robo por Bluetooth, pra testar sem recompilar/regravar o
 // firmware. Campo vazio = nao manda nada pra esse parametro (o robo
 // continua usando o valor fixo do codigo - ver PLANEJAMENTO.md secao 8).
-// Recebe o BleService da ControlScreen em vez de criar o proprio, pra nao
-// abrir uma segunda conexao BLE.
+// Recebe o BleService e o RobotParams da ControlScreen em vez de criar o
+// proprio - o service pra nao abrir uma segunda conexao BLE, o params
+// pra ControlScreen saber o que estava valendo quando anotar uma
+// tentativa no historico.
 //
 // SEM campo de kI de proposito: o termo integral existe em
 // controllers.cpp (kI * accumulated_error), mas o time nunca usou de
@@ -28,8 +36,9 @@ class _TuningField {
 // no firmware pra quem editar o codigo direto, so nao fica exposto aqui.
 class TuningScreen extends StatefulWidget {
   final BleService ble;
+  final RobotParams params;
 
-  const TuningScreen({super.key, required this.ble});
+  const TuningScreen({super.key, required this.ble, required this.params});
 
   @override
   State<TuningScreen> createState() => _TuningScreenState();
@@ -52,6 +61,10 @@ class _TuningScreenState extends State<TuningScreen> {
 
   BleConnectionState _state = BleConnectionState.disconnected;
   StreamSubscription<BleConnectionState>? _stateSub;
+  StreamSubscription<String>? _dataSub;
+
+  bool _queryingStatus = false;
+  Timer? _queryTimeout;
 
   @override
   void initState() {
@@ -60,11 +73,16 @@ class _TuningScreenState extends State<TuningScreen> {
     _stateSub = widget.ble.connectionStateStream.listen((state) {
       setState(() => _state = state);
     });
+    _dataSub = widget.ble.receivedDataStream.listen(_onMessage);
+
+    if (_connected) _queryStatus();
   }
 
   @override
   void dispose() {
     _stateSub?.cancel();
+    _dataSub?.cancel();
+    _queryTimeout?.cancel();
     for (final field in [..._pidFields, ..._powerFields]) {
       field.controller.dispose();
     }
@@ -72,6 +90,29 @@ class _TuningScreenState extends State<TuningScreen> {
   }
 
   bool get _connected => _state == BleConnectionState.connected;
+
+  void _onMessage(String message) {
+    final match = _statusPattern.firstMatch(message);
+    if (match == null) return;
+
+    setState(() {
+      widget.params.kp = double.tryParse(match.group(1)!);
+      widget.params.kd = double.tryParse(match.group(2)!);
+      widget.params.motorVoltage = double.tryParse(match.group(3)!);
+      widget.params.fanVoltage = double.tryParse(match.group(4)!);
+      _queryingStatus = false;
+    });
+    _queryTimeout?.cancel();
+  }
+
+  Future<void> _queryStatus() async {
+    setState(() => _queryingStatus = true);
+    _queryTimeout?.cancel();
+    _queryTimeout = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _queryingStatus = false);
+    });
+    await widget.ble.sendCommand('PS');
+  }
 
   Future<void> _apply() async {
     final fields = [..._pidFields, ..._powerFields];
@@ -91,6 +132,7 @@ class _TuningScreenState extends State<TuningScreen> {
       }
 
       await widget.ble.sendCommand('${field.command}$parsed');
+      _applyToParams(field.command, parsed);
       sentCount++;
     }
 
@@ -107,13 +149,32 @@ class _TuningScreenState extends State<TuningScreen> {
     );
   }
 
+  void _applyToParams(String command, double value) {
+    switch (command) {
+      case 'KP':
+        widget.params.kp = value;
+        break;
+      case 'KD':
+        widget.params.kd = value;
+        break;
+      case 'MV':
+        widget.params.motorVoltage = value;
+        break;
+      case 'FV':
+        widget.params.fanVoltage = value;
+        break;
+    }
+  }
+
   Future<void> _reset() async {
     await widget.ble.sendCommand('PR');
+    widget.params.reset();
     for (final field in [..._pidFields, ..._powerFields]) {
       field.controller.clear();
     }
     if (!mounted) return;
     HapticFeedback.mediumImpact();
+    setState(() {});
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Parametros resetados pro padrao do codigo')),
     );
@@ -128,6 +189,8 @@ class _TuningScreenState extends State<TuningScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             if (!_connected) _buildDisconnectedNotice(),
+            _buildCurrentStatusCard(),
+            const SizedBox(height: 16),
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -166,6 +229,48 @@ class _TuningScreenState extends State<TuningScreen> {
                 ),
               ],
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCurrentStatusCard() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            const Icon(Icons.info_outline_rounded,
+                size: 18, color: AppColors.textSecondary),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Valores atuais no robo: ${widget.params.describe(
+                  defaultKp: '1.5',
+                  defaultKd: '0.015',
+                  defaultMotorVoltage: '1.2V',
+                  defaultFanVoltage: '0V',
+                )}',
+                style: const TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (_queryingStatus)
+              const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              IconButton(
+                icon: const Icon(Icons.refresh_rounded, size: 20),
+                tooltip: 'Consultar valores atuais',
+                onPressed: _connected ? _queryStatus : null,
+              ),
           ],
         ),
       ),

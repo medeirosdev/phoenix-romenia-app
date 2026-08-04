@@ -23,6 +23,9 @@ propósito: um app pequeno é um app fácil de confiar na hora da prova.
 | **Log com horário** | Toda mensagem do robô — e todo comando enviado — fica registrado com o horário exato. |
 | **Feedback tátil** | Cada comando enviado vibra o celular, confirmação sem precisar tirar os olhos da pista. |
 | **Ajuste de teste** | Manda `kP`/`kD` e a tensão de motor/turbina pro robô testar sem precisar recompilar o firmware — campo vazio mantém o valor do código. Sem campo de `kI` de propósito: o termo integral existe no firmware mas nunca foi usado de verdade e não tem anti-windup. |
+| **Valores atuais do robô** | A tela de ajuste consulta o robô (comando `PS`) e mostra o que está valendo de verdade agora — útil se o ESP32 reiniciou e perdeu os overrides. |
+| **Histórico de tentativas** | Cada corrida parada vira uma entrada com o tempo e os parâmetros usados naquela tentativa, pra comparar sem anotar em outro lugar (dura só a sessão do app). |
+| **Copiar o log** | Um toque copia todas as mensagens da tela pra área de transferência, pronto pra colar num relatório de bug. |
 
 ## Comandos
 
@@ -44,13 +47,14 @@ Os mesmos comandos que o firmware entende (`firmware/lib/state_machine/state_mac
 | `MV<v>` | Sobrescreve a tensão base do motor (V) pro próximo `ST` (tela de ajuste) | |
 | `FV<v>` | Define a tensão da turbina durante a corrida (V, 0 = desligada, tela de ajuste) | |
 | `PR` | Reseta `KP`/`KD`/`MV`/`FV` pro padrão do código (tela de ajuste) | |
+| `PS` | Consulta os valores atuais de `KP`/`KD`/`MV`/`FV` (tela de ajuste) | |
 
 O firmware também aceita `KI<v>` (mesmo protocolo), mas o app não expõe
 esse campo — ver nota acima.
 
 Os comandos de diagnóstico (`TM`–`TB`) só ficam disponíveis fora da corrida
 — testar motor no meio de uma tentativa não faz sentido. Os de ajuste
-(`KP`–`FV`, `PR`) não são salvos em lugar nenhum — somem se o robô
+(`KP`–`FV`, `PR`, `PS`) não são salvos em lugar nenhum — somem se o robô
 desligar, por isso ficam numa tela separada da corrida.
 
 ## Por dentro
@@ -61,15 +65,22 @@ lib/
 ├── splash_screen.dart         tela de abertura com o logo da equipe
 ├── control_screen.dart        tela principal: status, comandos e log
 ├── tuning_screen.dart         ajuste de PID e tensão de motor/turbina
+├── history_screen.dart        histórico de tentativas da sessão
+├── models/
+│   ├── robot_params.dart      último valor conhecido de kP/kD/tensões
+│   └── race_attempt.dart      uma entrada do histórico
 └── core/
     ├── ble_constants.dart     nome do robô e UUIDs do serviço BLE
     ├── ble_service.dart       scan, conexão, envio e recebimento
     └── app_theme.dart         paleta e tema escuro
 ```
 
-Três telas, uma conexão Bluetooth só (`control_screen.dart` cria o
-`BleService` e passa a mesma instância pra `tuning_screen.dart`, evitando
-uma segunda conexão). O nome do dispositivo e os UUIDs em
+Quatro telas, uma conexão Bluetooth só: `control_screen.dart` cria o
+`BleService`, o `RobotParams` e a lista de tentativas, e passa essas
+instâncias por referência pra `tuning_screen.dart` (BLE + params) e
+`history_screen.dart` (lista de tentativas) — evita abrir uma segunda
+conexão e mantém os dados sincronizados entre as telas sem precisar de
+gerenciador de estado. O nome do dispositivo e os UUIDs em
 `ble_constants.dart` precisam continuar idênticos aos definidos em
 `firmware/lib/bluetooth/bluetooth.h` — mudou de um lado, muda do outro.
 
