@@ -1,0 +1,231 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'core/app_theme.dart';
+import 'core/ble_service.dart';
+
+class _TuningField {
+  final String label;
+  final String command;
+  final String hint;
+  final TextEditingController controller = TextEditingController();
+
+  _TuningField(this.label, this.command, this.hint);
+}
+
+// Tela de ajuste de teste: manda kP/kI/kD, tensao do motor e tensao da
+// turbina pro robo por Bluetooth, pra testar sem recompilar/regravar o
+// firmware. Campo vazio = nao manda nada pra esse parametro (o robo
+// continua usando o valor fixo do codigo - ver PLANEJAMENTO.md secao 8).
+// Recebe o BleService da ControlScreen em vez de criar o proprio, pra nao
+// abrir uma segunda conexao BLE.
+class TuningScreen extends StatefulWidget {
+  final BleService ble;
+
+  const TuningScreen({super.key, required this.ble});
+
+  @override
+  State<TuningScreen> createState() => _TuningScreenState();
+}
+
+class _TuningScreenState extends State<TuningScreen> {
+  late final List<_TuningField> _pidFields = [
+    _TuningField('kP', 'KP', 'padrao do codigo: 1.5'),
+    _TuningField('kI', 'KI', 'padrao do codigo: 0.0'),
+    _TuningField('kD', 'KD', 'padrao do codigo: 0.015'),
+  ];
+
+  late final List<_TuningField> _powerFields = [
+    _TuningField('Tensao do motor (V)', 'MV', 'padrao do codigo: 1.2V'),
+    _TuningField(
+      'Tensao da turbina (V)',
+      'FV',
+      'padrao do codigo: 0V (desligada)',
+    ),
+  ];
+
+  BleConnectionState _state = BleConnectionState.disconnected;
+  StreamSubscription<BleConnectionState>? _stateSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _state = widget.ble.connectionState;
+    _stateSub = widget.ble.connectionStateStream.listen((state) {
+      setState(() => _state = state);
+    });
+  }
+
+  @override
+  void dispose() {
+    _stateSub?.cancel();
+    for (final field in [..._pidFields, ..._powerFields]) {
+      field.controller.dispose();
+    }
+    super.dispose();
+  }
+
+  bool get _connected => _state == BleConnectionState.connected;
+
+  Future<void> _apply() async {
+    final fields = [..._pidFields, ..._powerFields];
+    var sentCount = 0;
+
+    for (final field in fields) {
+      final text = field.controller.text.trim();
+      if (text.isEmpty) continue;
+
+      final parsed = double.tryParse(text.replaceAll(',', '.'));
+      if (parsed == null) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('"${field.label}" nao e um numero valido')),
+        );
+        return;
+      }
+
+      await widget.ble.sendCommand('${field.command}$parsed');
+      sentCount++;
+    }
+
+    if (!mounted) return;
+    HapticFeedback.mediumImpact();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          sentCount == 0
+              ? 'Nenhum campo preenchido - nada foi enviado'
+              : '$sentCount parametro(s) enviado(s) - aplica no proximo ST',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _reset() async {
+    await widget.ble.sendCommand('PR');
+    for (final field in [..._pidFields, ..._powerFields]) {
+      field.controller.clear();
+    }
+    if (!mounted) return;
+    HapticFeedback.mediumImpact();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Parametros resetados pro padrao do codigo')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ajuste de teste')),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (!_connected) _buildDisconnectedNotice(),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  'Valores de teste de bancada - somem se o robo desligar. '
+                  'Campo vazio mantem o valor do codigo. Aplicam no proximo '
+                  'comando ST.',
+                  style: const TextStyle(color: AppColors.textSecondary),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            _buildSection('PID', _pidFields),
+            const SizedBox(height: 20),
+            _buildSection('Motor e turbina', _powerFields),
+            const SizedBox(height: 24),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _connected ? _reset : null,
+                    child: const Text('Resetar'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: _connected ? _apply : null,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      disabledBackgroundColor: AppColors.card,
+                    ),
+                    child: const Text('Aplicar'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDisconnectedNotice() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: const [
+              Icon(Icons.bluetooth_disabled_rounded,
+                  size: 18, color: AppColors.textSecondary),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Conecte no robo pra mandar valores de teste',
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSection(String title, List<_TuningField> fields) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title.toUpperCase(),
+          style: const TextStyle(
+            color: AppColors.textSecondary,
+            fontWeight: FontWeight.w600,
+            fontSize: 12,
+            letterSpacing: 0.8,
+          ),
+        ),
+        const SizedBox(height: 10),
+        ...fields.map((field) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: TextField(
+                controller: field.controller,
+                enabled: _connected,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                  signed: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: field.label,
+                  hintText: field.hint,
+                  filled: true,
+                  fillColor: AppColors.card,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+            )),
+      ],
+    );
+  }
+}

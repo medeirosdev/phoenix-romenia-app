@@ -22,6 +22,7 @@ propósito: um app pequeno é um app fácil de confiar na hora da prova.
 | **Cronômetro de tentativa** | Marca o tempo a partir do comando de início, para comparar corridas sem cronômetro à parte. |
 | **Log com horário** | Toda mensagem do robô — e todo comando enviado — fica registrado com o horário exato. |
 | **Feedback tátil** | Cada comando enviado vibra o celular, confirmação sem precisar tirar os olhos da pista. |
+| **Ajuste de teste** | Manda `kP`/`kI`/`kD` e a tensão de motor/turbina pro robô testar sem precisar recompilar o firmware — campo vazio mantém o valor do código. |
 
 ## Comandos
 
@@ -39,26 +40,35 @@ Os mesmos comandos que o firmware entende (`firmware/lib/state_machine/state_mac
 | `TF` | Testa os sensores frontais | |
 | `TN` | Testa a turbina | |
 | `TB` | Testa a bateria | |
+| `KP<v>` / `KI<v>` / `KD<v>` | Sobrescreve o ganho do PID pro próximo `ST` (tela de ajuste) | |
+| `MV<v>` | Sobrescreve a tensão base do motor (V) pro próximo `ST` (tela de ajuste) | |
+| `FV<v>` | Define a tensão da turbina durante a corrida (V, 0 = desligada, tela de ajuste) | |
+| `PR` | Reseta `KP`/`KI`/`KD`/`MV`/`FV` pro padrão do código (tela de ajuste) | |
 
 Os comandos de diagnóstico (`TM`–`TB`) só ficam disponíveis fora da corrida
-— testar motor no meio de uma tentativa não faz sentido.
+— testar motor no meio de uma tentativa não faz sentido. Os de ajuste
+(`KP`–`FV`, `PR`) não são salvos em lugar nenhum — somem se o robô
+desligar, por isso ficam numa tela separada da corrida.
 
 ## Por dentro
 
 ```
 lib/
 ├── main.dart                  ponto de entrada, tema e MaterialApp
-├── control_screen.dart        a única tela: status, comandos e log
+├── splash_screen.dart         tela de abertura com o logo da equipe
+├── control_screen.dart        tela principal: status, comandos e log
+├── tuning_screen.dart         ajuste de PID e tensão de motor/turbina
 └── core/
     ├── ble_constants.dart     nome do robô e UUIDs do serviço BLE
     ├── ble_service.dart       scan, conexão, envio e recebimento
     └── app_theme.dart         paleta e tema escuro
 ```
 
-Um app, uma tela, três arquivos de infraestrutura. O nome do dispositivo e
-os UUIDs em `ble_constants.dart` precisam continuar idênticos aos
-definidos em `firmware/lib/bluetooth/bluetooth.h` — mudou de um lado, muda
-do outro.
+Três telas, uma conexão Bluetooth só (`control_screen.dart` cria o
+`BleService` e passa a mesma instância pra `tuning_screen.dart`, evitando
+uma segunda conexão). O nome do dispositivo e os UUIDs em
+`ble_constants.dart` precisam continuar idênticos aos definidos em
+`firmware/lib/bluetooth/bluetooth.h` — mudou de um lado, muda do outro.
 
 ## Rodando localmente
 
@@ -84,9 +94,9 @@ aparelho em depuração USB.
 
 ## O que fica de fora, de propósito
 
-Sem tela de telemetria, gráfico de sensores, linha virtual ou ajuste de
-PID pelo app. Não porque seriam difíceis — porque um app de competição
-ganha em confiabilidade perdendo em funcionalidade. Esses ajustes, quando
+Sem tela de telemetria ou gráfico de sensores, sem linha virtual. Não
+porque seriam difíceis — porque um app de competição ganha em
+confiabilidade perdendo em funcionalidade. Esses recursos, quando
 necessários, continuam disponíveis pelo Serial Monitor do firmware (veja
 `../firmware/README.md`).
 

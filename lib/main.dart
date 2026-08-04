@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'control_screen.dart';
 import 'core/app_theme.dart';
+import 'splash_screen.dart';
 
 void main() {
   runApp(const PhoenixRomeniaApp());
@@ -15,7 +15,7 @@ class PhoenixRomeniaApp extends StatelessWidget {
       title: 'Phoenix RC-ROU',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
-      home: const ControlScreen(),
+      home: const SplashScreen(),
     );
   }
 }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mesma cor de AppColors.background (lib/core/app_theme.dart) - usada
+         no fundo da splash nativa, pra nao piscar branco antes do Flutter
+         renderizar a tela de abertura com o logo. -->
+    <color name="launch_background">#121212</color>
+</resources>

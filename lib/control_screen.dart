@@ -5,6 +5,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'core/app_theme.dart';
 import 'core/ble_constants.dart';
 import 'core/ble_service.dart';
+import 'tuning_screen.dart';
 
 class RobotCommand {
   final String code;
@@ -234,7 +235,22 @@ class _ControlScreenState extends State<ControlScreen> {
         _state == BleConnectionState.connecting;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Phoenix RC-ROU')),
+      appBar: AppBar(
+        title: const Text('Phoenix RC-ROU'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.equalizer_rounded),
+            tooltip: 'Ajuste de teste',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (context) => TuningScreen(ble: _ble),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
